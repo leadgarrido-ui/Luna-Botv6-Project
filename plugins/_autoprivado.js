@@ -1,7 +1,7 @@
 import fs from 'fs'
 import fetch from 'node-fetch'
 
-// --- SISTEMA DE GUARDADO ---
+// --- SISTEMA DE GUARDADO PARA GRUPOS ---
 const DB_FILE = './database.json'
 let db = { chatsActivos: [], chatsApagados: [], gruposActivos: [], actividad: {}, ultimaConexion: {} }
 
@@ -21,38 +21,29 @@ function guardar() {
 
 let mensajesBot = new Set()
 
+// --- COMANDOS (Solo para activar el modo guardián en grupos) ---
 let handler = async (m, { text }) => {
   let opcion = (text || '').trim().toLowerCase()
   
-  if (opcion === 'on') {
-    if (!db.chatsActivos.includes(m.chat)) db.chatsActivos.push(m.chat)
-    db.chatsApagados = db.chatsApagados.filter(c => c !== m.chat)
-    guardar()
-    let enviado = await m.reply('🤖 *Luna IA activada para este chat.*')
-    if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
-  } else if (opcion === 'off') {
-    db.chatsActivos = db.chatsActivos.filter(c => c !== m.chat)
-    if (!db.chatsApagados.includes(m.chat)) db.chatsApagados.push(m.chat)
-    guardar()
-    let enviado = await m.reply('🛑 *Luna IA desactivada en este chat.*')
-    if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
-  } else if (opcion === 'on' && m.isGroup) {
+  if (opcion === 'on' && m.isGroup) {
     if (!db.gruposActivos) db.gruposActivos = [];
     if (!db.gruposActivos.includes(m.chat)) db.gruposActivos.push(m.chat)
     guardar()
     await m.reply('🛡️ *Modo Guardián activado en este grupo.*')
-  } else {
-    let enviado = await m.reply('Usa *.autopriv on* para encender o *.autopriv off* para apagar en este chat.\nEn grupos usa *.autopriv on* para activar la moderación.')
-    if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
+  } else if (opcion === 'off' && m.isGroup) {
+    db.gruposActivos = db.gruposActivos.filter(c => c !== m.chat)
+    guardar()
+    await m.reply('🛑 *Modo Guardián desactivado en este grupo.*')
   }
 }
 
 handler.before = async function (m, { conn }) {
+  // 1. Ignorar mensajes del propio bot o comandos
   if (m.key?.id && mensajesBot.has(m.key.id)) return
   if (!m.text && !m.message?.sticker) return
   if (/^[.#/!]/.test(m.text || '')) return
 
-  // --- GUARDAR ACTIVIDAD ---
+  // --- GUARDAR ACTIVIDAD (Para inactivos) ---
   if (m.isGroup) {
       let sender = m.sender
       db.actividad[sender] = (db.actividad[sender] || 0) + 1
@@ -82,38 +73,28 @@ handler.before = async function (m, { conn }) {
               await conn.groupParticipantsUpdate(m.chat, [p], 'remove')
           }
       }
-      return 
+      return // Si es un grupo activo, no responde con IA
   }
 
-  // --- RESPUESTAS PRIVADAS (Luna IA) ---
+  // --- RESPUESTAS PRIVADAS (Atención al Cliente Automático) ---
   if (m.isGroup) return 
 
-  let numBot = (conn.user?.id || '').split(':')[0].split('@')[0]
-  let lidBot = (conn.user?.lid || '').split(':')[0].split('@')[0]
+  // Si el mensaje lo envía el propio dueño del bot, no responde
   let chatId = (m.chat || '').split('@')[0]
-  
-  let esMiChat = (chatId === numBot || (lidBot && chatId === lidBot) || m.sender === m.chat || m.fromMe)
-
-  let contacto = conn.contacts?.[m.chat]
-  let esContactoGuardado = Boolean(contacto && contacto.name)
-  let estaActivo = db.chatsActivos.includes(m.chat)
-  let estaApagado = db.chatsApagados.includes(m.chat)
-
-  if (!esMiChat) {
-      if (estaApagado) return
-      if (esContactoGuardado && !estaActivo) return
-  }
+  let numBot = (conn.user?.id || '').split(':')[0].split('@')[0]
+  if (chatId === numBot || m.fromMe) return 
 
   try {
     await conn.sendPresenceUpdate('composing', m.chat)
     
-    let instruccion = esMiChat
-      ? `Eres Luna, la asistente de inteligencia artificial de Yeshua. Conversa con Yeshua de forma amable, divertida, natural y breve en español a lo que te dice: ${m.text}`
-      : `Eres Luna, la asistente virtual de Yeshua en WhatsApp. Responde de forma amable, natural y breve en español a este mensaje: ${m.text}`
+    // Instrucción para la IA (Atención al cliente)
+    let instruccion = `Eres un asistente virtual de atención al cliente muy educado y profesional. 
+    Tu jefe está ocupado o desconectado en este momento. 
+    Responde al mensaje del cliente de forma amable, dile que su mensaje ha sido recibido y que en cuanto mi jefe pueda, le responderá personalmente.
+    Sé breve, natural y no des información falsa. Mensaje del cliente: ${m.text}`
 
     let urlAPI = `https://api.delirius.store/ai/gpt?text=${encodeURIComponent(instruccion)}` 
     
-    // TEMPORIZADOR DE SEGURIDAD (Si la IA tarda más de 15 seg, se cancela)
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
@@ -121,14 +102,14 @@ handler.before = async function (m, { conn }) {
     clearTimeout(timeoutId)
 
     let json = await res.json()
-    let respuesta = json.data || json.result || json.message || '¡Hola! Aquí estoy, dime en qué te ayudo.'
+    let respuesta = json.data || json.result || json.message || '¡Hola! En este momento mi jefe está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏'
 
     let enviado = await m.reply(respuesta)
     if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
     
   } catch (e) {
     console.error("Error en la IA:", e)
-    let enviado = await m.reply('¡Hola! Soy Luna. En este momento la red está un poco lenta, pero ya le avisé a Yeshua que le escribiste. 🙌')
+    let enviado = await m.reply('¡Hola! En este momento mi jefe está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏')
     if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
   }
 }
