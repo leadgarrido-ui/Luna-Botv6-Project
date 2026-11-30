@@ -4,7 +4,7 @@ import {fileURLToPath} from 'url';
 import fs from 'fs'; 
 import moment from 'moment-timezone';
 
-global.botnumber = "584262248675"
+global.botnumber = "584165133165"
 global.confirmCode = ""
 global.authFile = `MysticSession`;
 
