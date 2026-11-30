@@ -102,14 +102,15 @@ handler.before = async function (m, { conn }) {
     clearTimeout(timeoutId)
 
     let json = await res.json()
-    let respuesta = json.data || json.result || json.message || '¡Hola! En este momento Antonio está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏'
+    let respuesta = json.data || json.result || json.message || '¡Hola! Soy el asistente virtual de Antonio. En este momento él está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏'
 
     let enviado = await m.reply(respuesta)
     if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
     
   } catch (e) {
     console.error("Error en la IA:", e)
-    let enviado = await m.reply('¡Hola! En este momento Antonio está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏')
+    // Este es el mensaje de respaldo si la IA falla (Ya dice Antonio)
+    let enviado = await m.reply('¡Hola! Soy el asistente virtual de Antonio. En este momento él está ocupado, pero tu mensaje ha sido recibido. Te responderá en cuanto pueda. ¡Gracias por tu paciencia! 🙏')
     if (enviado?.key?.id) mensajesBot.add(enviado.key.id)
   }
 }
